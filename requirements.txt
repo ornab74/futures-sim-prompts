@@ -1,0 +1,6 @@
+openai
+textual
+aiosqlite
+cryptography
+pydantic
+psutil
