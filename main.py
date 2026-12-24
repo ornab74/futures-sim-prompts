@@ -506,7 +506,7 @@ class ModelConfig:
 
     timeout_floor: float = 30.0
 
-    timeout_ceiling: float = 300.0
+    timeout_ceiling: float = 900.0
 
     retry_attempts: int = 5
 
@@ -4622,29 +4622,37 @@ class ModelGateway:
 
     def learned_timeout(
         self,
+        max_output_tokens: int = 0,
+        attempt: int = 1,
     ) -> float:
-        p95 = (
-            self.latencies
-            .percentile(
-                0.95,
-                self.config.timeout_floor,
-            )
+        """Output-aware adaptive deadline.
+
+        Large Luna simulation/synthesis calls can legitimately run for several
+        minutes.  Successful short architect/meta calls must not teach the
+        controller an unrealistically small deadline for an 8k-token candidate.
+        Later timeout retries receive a progressively larger budget.
+        """
+        p95 = self.latencies.percentile(
+            0.95,
+            self.config.timeout_floor,
+        )
+        ewma = self.latency_ewma.get(
+            self.config.timeout_floor / 3
         )
 
-        ewma = (
-            self.latency_ewma
-            .get(
-                self.config.timeout_floor
-                / 3
-            )
-        )
+        tokens = max(0, safe_int(max_output_tokens, 0))
+        # Bootstrap floor: 30s + roughly 45s per 1k requested output tokens.
+        # 8k => 390s before any learned-history adjustment.
+        output_floor = 30.0 + (tokens / 1000.0) * 45.0
+        retry_multiplier = 1.0 + 0.30 * max(0, attempt - 1)
 
         return clamp(
             max(
                 self.config.timeout_floor,
+                output_floor,
                 ewma * 4.0,
                 p95 * 2.2,
-            ),
+            ) * retry_multiplier,
             self.config.timeout_floor,
             self.config.timeout_ceiling,
         )
@@ -4692,7 +4700,10 @@ class ModelGateway:
                             ),
 
                             timeout=(
-                                self.learned_timeout()
+                                self.learned_timeout(
+                                    max_output_tokens=max_output_tokens,
+                                    attempt=attempt,
+                                )
                             ),
                         )
                     )
@@ -7114,26 +7125,43 @@ class FutureEngine:
             )
         )
 
-        candidates = await asyncio.gather(
+        results = await asyncio.gather(
             *[
                 self.simulate_candidate(
                     execution_prompt=(
                         execution_prompt
                     ),
-
                     candidate_index=index,
-
                     candidate_count=count,
                 )
-                for index
-                in range(count)
-            ]
+                for index in range(count)
+            ],
+            return_exceptions=True,
         )
 
-        return max(
-            candidates,
+        candidates: List[Artifact] = []
+        failures: List[BaseException] = []
 
-            key=self.artifact_utility,
+        for result in results:
+            if isinstance(result, BaseException):
+                failures.append(result)
+            else:
+                candidates.append(result)
+
+        # Candidate fault isolation: a slow/failed branch must not destroy a
+        # tournament when another independently generated branch succeeded.
+        if candidates:
+            return max(
+                candidates,
+                key=self.artifact_utility,
+            )
+
+        diagnostics = "\n\n".join(
+            f"Candidate {index + 1}: {type(exc).__name__}: {exc}"
+            for index, exc in enumerate(failures)
+        )
+        raise RuntimeError(
+            "All simulation candidates failed.\n\n" + diagnostics
         )
 
     async def observe(
@@ -8944,12 +8972,16 @@ class FutureWeaveApp(App):
     }
 
     #objective {
-        height: 16;
-        min-height: 10;
+        height: 10;
+        min-height: 7;
         border: solid $secondary;
     }
 
-    #paste-row,
+    #paste-row {
+        height: 3;
+        margin-top: 1;
+    }
+
     #run-row {
         height: 3;
         margin-top: 1;
@@ -8959,7 +8991,12 @@ class FutureWeaveApp(App):
     #import-button,
     #history-button,
     #settings-button,
-    #clear-button,
+    #clear-button {
+        width: 12;
+        min-width: 9;
+        margin-right: 1;
+    }
+
     #run-button,
     #cancel-button {
         width: 1fr;
@@ -8979,9 +9016,9 @@ class FutureWeaveApp(App):
     }
 
     #paste-help {
-        height: auto;
+        height: 2;
         color: $text-muted;
-        margin-top: 1;
+        margin-top: 0;
     }
 
     TabbedContent {
@@ -9022,6 +9059,18 @@ class FutureWeaveApp(App):
             "ctrl+o",
             "import_prompt",
             "Import",
+        ),
+
+        Binding(
+            "ctrl+h",
+            "history",
+            "History",
+        ),
+
+        Binding(
+            "ctrl+s",
+            "settings",
+            "Settings",
         ),
 
         Binding(
