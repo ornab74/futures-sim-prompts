@@ -200,7 +200,7 @@ SCHEMA_VERSION = 9
 
 DEFAULT_MODEL = os.getenv(
     "FUTUREWEAVE_MODEL",
-    "gpt-5.6",
+    "gpt-5.6-luna",
 )
 
 DATABASE_PATH = Path(
@@ -8957,6 +8957,8 @@ class FutureWeaveApp(App):
 
     #paste-button,
     #import-button,
+    #history-button,
+    #settings-button,
     #clear-button,
     #run-button,
     #cancel-button {
@@ -9102,6 +9104,18 @@ class FutureWeaveApp(App):
                         "Import",
 
                         id="import-button",
+                    )
+
+                    yield Button(
+                        "History",
+
+                        id="history-button",
+                    )
+
+                    yield Button(
+                        "Settings",
+
+                        id="settings-button",
                     )
 
                     yield Button(
@@ -10630,7 +10644,12 @@ class HistoryVault(ModalScreen[Optional[str]]):
         sel=self.query_one("#history-runs",Select); self.mutating_select=True
         try:
             sel.set_options(opts)
-            if opts: sel.value=opts[0][1]
+            if opts:
+                sel.value=opts[0][1]
+            else:
+                self.current_run=None; self.current_artifacts=[]
+                self.query_one("#history-info",Static).update("No matching historical runs.")
+                self.query_one("#history-preview",Markdown).update("# History\n\nNo matching historical runs.")
         finally: self.mutating_select=False
         if opts: self.schedule_history_load(opts[0][1])
     def schedule_history_load(self,rid):
@@ -10735,9 +10754,15 @@ class MergedFutureWeaveApp(LegacyFutureWeaveApp):
     async def action_history(self):
         if not self.database_ready: self.set_status("Database is not unlocked yet."); return
         self.push_screen(HistoryVault(self.db),self._history_received)
+    @on(Button.Pressed,"#history-button")
+    async def history_button_pressed(self):
+        await self.action_history()
     def _history_received(self,prompt):
         if prompt: self.prompt_widget().load_text(prompt); self.prompt_widget().focus(); self.set_status(f"Historical prompt restored ({len(prompt):,} characters).")
     async def action_settings(self): self.push_screen(SettingsModal(),self._settings_received)
+    @on(Button.Pressed,"#settings-button")
+    async def settings_button_pressed(self):
+        await self.action_settings()
     def _settings_received(self,key):
         if key:
             self.openai_api_key=key; os.environ["OPENAI_API_KEY"]=key; self.set_status("OpenAI API key updated for this process.")
