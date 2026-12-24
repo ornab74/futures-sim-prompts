@@ -4,6 +4,7 @@ FutureWeave Ω is a research-oriented recursive future-simulation terminal UI. I
 <img width="1918" height="1106" alt="Screenshot 2026-12-24 11 51 55 AM" src="https://github.com/user-attachments/assets/e5d7ac62-33f8-45c6-909b-bf1de28985ab" />
 <img width="1918" height="1106" alt="Screenshot 2026-12-24 11 52 00 AM" src="https://github.com/user-attachments/assets/5b68051b-373a-4bde-b222-ec85fb9aa382" />
 <img width="1918" height="1106" alt="Screenshot 2026-12-24 11 52 13 AM" src="https://github.com/user-attachments/assets/be5b3a5d-18f8-43d4-82c9-df5e90cb84db" />
+<img width="1914" height="1059" alt="image" src="https://github.com/user-attachments/assets/330a0705-2cbd-4f90-a091-b0c2bacb5fba" />
 
 ## Requirements
 
